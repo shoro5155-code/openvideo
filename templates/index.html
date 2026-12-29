@@ -76,7 +76,9 @@ async function adultSearch(){
   st.textContent='Searching...';
   try{
     const resp=await fetch('/api/adult_search?q='+encodeURIComponent($('aq').value));
-    const j=await resp.json();
+    const raw=await resp.text();
+    let j;
+    try{j=JSON.parse(raw);}catch(e){st.textContent='Server replied '+resp.status+': '+raw.slice(0,150);return;}
     if(!resp.ok){st.textContent=j.error;return;}
     st.textContent=j.results.length+' results';
     $('aresults').innerHTML='';
