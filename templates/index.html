@@ -13,6 +13,11 @@ input{padding:.5rem;width:60%}button{padding:.5rem 1rem}
 <div id="status"></div>
 <div class="grid" id="results"></div>
 <video id="player" controls></video>
+<h2>Embed player (18+)</h2>
+<label><input type="checkbox" id="age"> I confirm I am 18 or older</label><br><br>
+<input id="embedUrl" placeholder="Paste a video link (Pornhub or XVideos)"> <button onclick="embed()">Play</button>
+<div id="embedStatus"></div>
+<iframe id="frame" style="display:none;width:100%;max-width:900px;height:506px;border:0;margin-top:1rem" allowfullscreen referrerpolicy="no-referrer"></iframe>
 <h2>My library</h2>
 <div id="lib"></div>
 <script>
@@ -47,6 +52,29 @@ async function loadLib(){
   const l=await (await fetch('/api/library')).json();
   $('lib').innerHTML='';
   l.forEach(f=>{const a=document.createElement('div');a.textContent=f;a.style.cursor='pointer';a.onclick=()=>play(f);$('lib').appendChild(a);});
+}
+function embedSrc(u){
+  let x;try{x=new URL(u.trim());}catch(e){return null;}
+  const h=x.hostname.replace(/^www\./,'');
+  if(h==='pornhub.com'){
+    if(x.pathname.startsWith('/embed/'))return x.href;
+    const k=x.searchParams.get('viewkey');
+    return k&&/^[A-Za-z0-9]+$/.test(k)?'https://www.pornhub.com/embed/'+k:null;
+  }
+  if(h==='xvideos.com'){
+    if(x.pathname.startsWith('/embedframe/'))return x.href;
+    const m=x.pathname.match(/^\/video\.?([A-Za-z0-9]+)\//);
+    return m?'https://www.xvideos.com/embedframe/'+m[1]:null;
+  }
+  return null;
+}
+function embed(){
+  const st=$('embedStatus'),f=$('frame');
+  if(!$('age').checked){st.textContent='Please confirm you are 18+.';return;}
+  const src=embedSrc($('embedUrl').value);
+  if(!src){st.textContent='Unsupported link. Use a Pornhub or XVideos video link.';return;}
+  st.textContent='If the player stays blank, that site does not allow embedding for this video.';
+  f.src=src;f.style.display='block';
 }
 $('q').addEventListener('keydown',e=>{if(e.key==='Enter')search()});
 loadLib();
