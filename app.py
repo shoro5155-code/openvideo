@@ -38,57 +38,110 @@ def index():
     return render_template("index.html")
 
 
-@app.route("/api/search")
-def search():
-    q = request.args.get("q", "").strip()
-    if not q:
-        return jsonify([])
+HEADERS = {"User-Agent": "OpenVideoLibrary/1.0 (personal project)"}
+COMMONS_API = "https://commons.wikimedia.org/w/api.php"
+
+
+def search_commons(q):
+    params = {
+        "action": "query", "format": "json", "generator": "search",
+        "gsrsearch": f"{q} filetype:video", "gsrnamespace": 6, "gsrlimit": 30,
+        "prop": "imageinfo", "iiprop": "url|extmetadata", "iiurlwidth": 200,
+    }
+    r = requests.get(COMMONS_API, params=params, headers=HEADERS, timeout=25)
+    r.raise_for_status()
+    out = []
+    for page in r.json().get("query", {}).get("pages", {}).values():
+        info = (page.get("imageinfo") or [{}])[0]
+        if not info.get("url"):
+            continue
+        out.append({
+            "id": "commons:" + page["title"],
+            "title": page["title"].removeprefix("File:"),
+            "license": info.get("extmetadata", {}).get("LicenseShortName", {}).get("value", ""),
+            "thumb": info.get("thumburl", ""),
+        })
+    return out
+
+
+def search_archive(q):
     params = {
         "q": f"({q}) AND mediatype:movies AND {LICENSE_FILTER}",
         "fl[]": ["identifier", "title", "licenseurl"],
         "rows": 30,
         "output": "json",
     }
-    try:
-        r = requests.get(IA_SEARCH, params=params, timeout=25)
-        r.raise_for_status()
-        docs = r.json().get("response", {}).get("docs", [])
-    except Exception as e:
-        return jsonify(error=f"Search failed: {e}"), 502
-    return jsonify([
+    r = requests.get(IA_SEARCH, params=params, headers=HEADERS, timeout=15)
+    r.raise_for_status()
+    return [
         {
             "id": d["identifier"],
             "title": d.get("title", d["identifier"]),
             "license": d.get("licenseurl", ""),
             "thumb": f"https://archive.org/services/img/{d['identifier']}",
         }
-        for d in docs
-    ])
+        for d in r.json().get("response", {}).get("docs", [])
+    ]
+
+
+@app.route("/api/search")
+def search():
+    q = request.args.get("q", "").strip()
+    if not q:
+        return jsonify([])
+    results, errors = [], []
+    for fn in (search_commons, search_archive):
+        try:
+            results += fn(q)
+        except Exception as e:
+            errors.append(f"{fn.__name__}: {e}")
+    if not results and len(errors) == 2:
+        return jsonify(error="Search failed: " + " | ".join(errors)), 502
+    return jsonify(results)
+
+
+def save_stream(url, path):
+    with requests.get(url, headers=HEADERS, stream=True, timeout=30) as resp:
+        resp.raise_for_status()
+        with open(path + ".part", "wb") as fh:
+            for chunk in resp.iter_content(1 << 20):
+                fh.write(chunk)
+    os.rename(path + ".part", path)
 
 
 @app.route("/api/download", methods=["POST"])
 def download():
     ident = (request.json or {}).get("id", "")
-    if not re.fullmatch(r"[A-Za-z0-9._-]+", ident):
-        return jsonify(error="bad id"), 400
-    meta = requests.get(IA_META + ident, timeout=20).json()
-    files = [f for f in meta.get("files", []) if f["name"].lower().endswith(VIDEO_EXT)]
-    if not files:
-        return jsonify(error="no downloadable video file"), 404
-    # Prefer browser-playable mp4, smallest first.
-    files.sort(key=lambda f: (not f["name"].lower().endswith(".mp4"), int(f.get("size", 0) or 0)))
-    f = files[0]
-    out = safe_name(f"{ident}__{os.path.basename(f['name'])}")
-    path = os.path.join(LIB, out)
-    if not os.path.exists(path):
-        url = f"https://archive.org/download/{ident}/{requests.utils.quote(f['name'])}"
-        with requests.get(url, stream=True, timeout=30) as resp:
-            resp.raise_for_status()
-            with open(path + ".part", "wb") as fh:
-                for chunk in resp.iter_content(1 << 20):
-                    fh.write(chunk)
-        os.rename(path + ".part", path)
-    return jsonify(file=out)
+    try:
+        if ident.startswith("commons:"):
+            title = ident[len("commons:"):]
+            params = {"action": "query", "format": "json", "titles": title,
+                      "prop": "imageinfo", "iiprop": "url"}
+            r = requests.get(COMMONS_API, params=params, headers=HEADERS, timeout=20)
+            page = next(iter(r.json()["query"]["pages"].values()))
+            url = page["imageinfo"][0]["url"]
+            if not url.startswith("https://upload.wikimedia.org/"):
+                return jsonify(error="unexpected file location"), 400
+            out = safe_name(os.path.basename(url))
+            path = os.path.join(LIB, out)
+            if not os.path.exists(path):
+                save_stream(url, path)
+            return jsonify(file=out)
+        if not re.fullmatch(r"[A-Za-z0-9._-]+", ident):
+            return jsonify(error="bad id"), 400
+        meta = requests.get(IA_META + ident, headers=HEADERS, timeout=20).json()
+        files = [f for f in meta.get("files", []) if f["name"].lower().endswith(VIDEO_EXT)]
+        if not files:
+            return jsonify(error="no downloadable video file"), 404
+        files.sort(key=lambda f: (not f["name"].lower().endswith(".mp4"), int(f.get("size", 0) or 0)))
+        f = files[0]
+        out = safe_name(f"{ident}__{os.path.basename(f['name'])}")
+        path = os.path.join(LIB, out)
+        if not os.path.exists(path):
+            save_stream(f"https://archive.org/download/{ident}/{requests.utils.quote(f['name'])}", path)
+        return jsonify(file=out)
+    except Exception as e:
+        return jsonify(error=f"Download failed: {e}"), 502
 
 
 @app.route("/api/library")
