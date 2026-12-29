@@ -13,6 +13,12 @@ input{padding:.5rem;width:60%}button{padding:.5rem 1rem}
 <div id="status"></div>
 <div class="grid" id="results"></div>
 <video id="player" controls></video>
+<h2>Magazines (PDF)</h2>
+<input id="mq" placeholder="Search magazines..."> <button onclick="magSearch()">Search</button>
+<div id="mstatus"></div>
+<div class="grid" id="mresults"></div>
+<iframe id="pdfframe" style="display:none;width:100%;max-width:900px;height:700px;border:0;background:#fff"></iframe>
+<div id="pdflib"></div>
 <h2>Embed player (18+)</h2>
 <label><input type="checkbox" id="age"> I confirm I am 18 or older</label><br><br>
 <input id="embedUrl" placeholder="Paste a video link (Pornhub or XVideos)"> <button onclick="embed()">Play</button>
@@ -70,6 +76,35 @@ function embedSrc(u){
   }
   return null;
 }
+async function magSearch(){
+  const st=$('mstatus');st.textContent='Searching...';
+  try{
+    const raw=await (await fetch('/api/magazine_search?q='+encodeURIComponent($('mq').value))).text();
+    let j;try{j=JSON.parse(raw);}catch(e){st.textContent='Server reply: '+raw.slice(0,150);return;}
+    st.textContent=(j.results.length?j.results.length+' results':'No results')+' ['+j.notes.join(' | ')+']';
+    $('mresults').innerHTML='';
+    j.results.forEach(d=>{
+      const c=document.createElement('div');c.className='card';
+      const i=document.createElement('img');i.src=d.thumb;
+      const t=document.createElement('div');t.textContent=d.title;
+      const b=document.createElement('button');b.textContent='Download & read';
+      b.onclick=()=>getPdf(d.id,b);
+      c.append(i,t,b);$('mresults').appendChild(c);
+    });
+  }catch(e){st.textContent='Search failed: '+e;}
+}
+async function getPdf(id,btn){
+  btn.disabled=true;btn.textContent='Downloading...';
+  const j=await (await fetch('/api/download_pdf',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})})).json();
+  btn.disabled=false;btn.textContent='Download & read';
+  if(j.file){readPdf(j.file);loadPdfs();}else alert(j.error);
+}
+function readPdf(f){const fr=$('pdfframe');fr.src='/media/'+encodeURIComponent(f);fr.style.display='block';fr.scrollIntoView();}
+async function loadPdfs(){
+  const l=await (await fetch('/api/pdfs')).json();
+  $('pdflib').innerHTML=l.length?'<h3>My PDFs</h3>':'';
+  l.forEach(f=>{const a=document.createElement('div');a.textContent=f;a.style.cursor='pointer';a.onclick=()=>readPdf(f);$('pdflib').appendChild(a);});
+}
 async function adultSearch(){
   const st=$('embedStatus');
   if(!$('age').checked){st.textContent='Please confirm you are 18+.';return;}
@@ -101,5 +136,5 @@ function embed(){
   f.src=src;f.style.display='block';
 }
 $('q').addEventListener('keydown',e=>{if(e.key==='Enter')search()});
-loadLib();
+loadLib();loadPdfs();
 </script></body></html>

@@ -165,6 +165,87 @@ def adult_search():
     ])
 
 
+def search_commons_pdf(q):
+    params = {
+        "action": "query", "format": "json", "generator": "search",
+        "gsrsearch": f"{q} filetype:office", "gsrnamespace": 6, "gsrlimit": 40,
+        "prop": "imageinfo", "iiprop": "url|extmetadata", "iiurlwidth": 200,
+    }
+    r = requests.get(COMMONS_API, params=params, headers=HEADERS, timeout=25)
+    r.raise_for_status()
+    out = []
+    for page in r.json().get("query", {}).get("pages", {}).values():
+        info = (page.get("imageinfo") or [{}])[0]
+        if not info.get("url", "").lower().endswith(".pdf"):
+            continue
+        out.append({"id": "commons:" + page["title"], "title": page["title"].removeprefix("File:"),
+                    "thumb": info.get("thumburl", "")})
+    return out
+
+
+def search_archive_pdf(q):
+    params = {
+        "q": f"({q}) AND mediatype:texts AND {LICENSE_FILTER}",
+        "fl[]": ["identifier", "title"], "rows": 30, "output": "json",
+    }
+    r = requests.get(IA_SEARCH, params=params, headers=HEADERS, timeout=15)
+    r.raise_for_status()
+    return [{"id": d["identifier"], "title": d.get("title", d["identifier"]),
+             "thumb": f"https://archive.org/services/img/{d['identifier']}"}
+            for d in r.json().get("response", {}).get("docs", [])]
+
+
+@app.route("/api/magazine_search")
+def magazine_search():
+    q = request.args.get("q", "").strip()
+    if not q:
+        return jsonify(results=[], notes=[])
+    results, notes = [], []
+    for name, fn in (("Wikimedia Commons", search_commons_pdf), ("Internet Archive", search_archive_pdf)):
+        try:
+            found = fn(q)
+            results += found
+            notes.append(f"{name}: {len(found)}")
+        except Exception as e:
+            notes.append(f"{name}: error ({str(e)[:100]})")
+    return jsonify(results=results, notes=notes)
+
+
+@app.route("/api/download_pdf", methods=["POST"])
+def download_pdf():
+    ident = (request.json or {}).get("id", "")
+    try:
+        if ident.startswith("commons:"):
+            params = {"action": "query", "format": "json", "titles": ident[8:],
+                      "prop": "imageinfo", "iiprop": "url"}
+            r = requests.get(COMMONS_API, params=params, headers=HEADERS, timeout=20)
+            url = next(iter(r.json()["query"]["pages"].values()))["imageinfo"][0]["url"]
+            if not url.startswith("https://upload.wikimedia.org/") or not url.lower().endswith(".pdf"):
+                return jsonify(error="unexpected file"), 400
+            out = safe_name(os.path.basename(url))
+        else:
+            if not re.fullmatch(r"[A-Za-z0-9._-]+", ident):
+                return jsonify(error="bad id"), 400
+            meta = requests.get(IA_META + ident, headers=HEADERS, timeout=20).json()
+            files = [f for f in meta.get("files", []) if f["name"].lower().endswith(".pdf")]
+            if not files:
+                return jsonify(error="no PDF in this item"), 404
+            f = files[0]
+            url = f"https://archive.org/download/{ident}/{requests.utils.quote(f['name'])}"
+            out = safe_name(f"{ident}__{os.path.basename(f['name'])}")
+        path = os.path.join(LIB, out)
+        if not os.path.exists(path):
+            save_stream(url, path)
+        return jsonify(file=out)
+    except Exception as e:
+        return jsonify(error=f"Download failed: {e}"), 502
+
+
+@app.route("/api/pdfs")
+def pdfs():
+    return jsonify(sorted(f for f in os.listdir(LIB) if f.lower().endswith(".pdf")))
+
+
 @app.route("/api/library")
 def library():
     return jsonify(sorted(f for f in os.listdir(LIB) if f.lower().endswith(VIDEO_EXT)))
