@@ -89,15 +89,15 @@ def search():
     q = request.args.get("q", "").strip()
     if not q:
         return jsonify([])
-    results, errors = [], []
-    for fn in (search_commons, search_archive):
+    results, notes = [], []
+    for name, fn in (("Wikimedia Commons", search_commons), ("Internet Archive", search_archive)):
         try:
-            results += fn(q)
+            found = fn(q)
+            results += found
+            notes.append(f"{name}: {len(found)}")
         except Exception as e:
-            errors.append(f"{fn.__name__}: {e}")
-    if not results and len(errors) == 2:
-        return jsonify(error="Search failed: " + " | ".join(errors)), 502
-    return jsonify(results)
+            notes.append(f"{name}: error ({str(e)[:120]})")
+    return jsonify(results=results, notes=notes)
 
 
 def save_stream(url, path):

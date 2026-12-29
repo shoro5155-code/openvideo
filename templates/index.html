@@ -22,10 +22,10 @@ async function search(){
   let r;
   try{
     const resp=await fetch('/api/search?q='+encodeURIComponent($('q').value));
-    r=await resp.json();
-    if(!resp.ok){$('status').textContent=r.error||'Search failed';return;}
+    const j=await resp.json();
+    r=j.results||[];
+    $('status').textContent=(r.length?r.length+' results':'No results')+' ['+(j.notes||[]).join(' | ')+']';
   }catch(e){$('status').textContent='Search failed: '+e;return;}
-  $('status').textContent=r.length?r.length+' results':'No open-license results for that search';
   $('results').innerHTML='';
   r.forEach(d=>{
     const c=document.createElement('div');c.className='card';
