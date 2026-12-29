@@ -49,8 +49,12 @@ def search():
         "rows": 30,
         "output": "json",
     }
-    r = requests.get(IA_SEARCH, params=params, timeout=20)
-    docs = r.json().get("response", {}).get("docs", [])
+    try:
+        r = requests.get(IA_SEARCH, params=params, timeout=25)
+        r.raise_for_status()
+        docs = r.json().get("response", {}).get("docs", [])
+    except Exception as e:
+        return jsonify(error=f"Search failed: {e}"), 502
     return jsonify([
         {
             "id": d["identifier"],
