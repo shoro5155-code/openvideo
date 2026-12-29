@@ -1,0 +1,48 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Open Video Library</title>
+<style>
+body{font-family:sans-serif;background:#111;color:#eee;margin:0;padding:1rem}
+input{padding:.5rem;width:60%}button{padding:.5rem 1rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,200px);gap:1rem;margin:1rem 0}
+.card{background:#222;padding:.5rem;border-radius:6px;font-size:.85rem}
+.card img{width:100%}video{width:100%;max-width:900px;background:#000}
+</style></head><body>
+<h1>Open Video Library</h1>
+<p>Searches public-domain / Creative Commons videos only.</p>
+<input id="q" placeholder="Search..."> <button onclick="search()">Search</button>
+<div id="status"></div>
+<div class="grid" id="results"></div>
+<video id="player" controls></video>
+<h2>My library</h2>
+<div id="lib"></div>
+<script>
+const $=id=>document.getElementById(id);
+async function search(){
+  $('status').textContent='Searching...';
+  const r=await (await fetch('/api/search?q='+encodeURIComponent($('q').value))).json();
+  $('status').textContent=r.length+' results';
+  $('results').innerHTML='';
+  r.forEach(d=>{
+    const c=document.createElement('div');c.className='card';
+    c.innerHTML=`<img src="${d.thumb}"><div></div><button>Download &amp; watch</button>`;
+    c.children[1].textContent=d.title;
+    c.children[2].onclick=()=>get(d.id,c.children[2]);
+    $('results').appendChild(c);
+  });
+}
+async function get(id,btn){
+  btn.disabled=true;btn.textContent='Downloading...';
+  const r=await fetch('/api/download',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})});
+  const j=await r.json();
+  btn.disabled=false;btn.textContent='Download & watch';
+  if(j.file){play(j.file);loadLib();}else alert(j.error);
+}
+function play(f){$('player').src='/media/'+encodeURIComponent(f);$('player').play();}
+async function loadLib(){
+  const l=await (await fetch('/api/library')).json();
+  $('lib').innerHTML='';
+  l.forEach(f=>{const a=document.createElement('div');a.textContent=f;a.style.cursor='pointer';a.onclick=()=>play(f);$('lib').appendChild(a);});
+}
+$('q').addEventListener('keydown',e=>{if(e.key==='Enter')search()});
+loadLib();
+</script></body></html>
