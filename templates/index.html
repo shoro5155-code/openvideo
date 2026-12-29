@@ -15,6 +15,7 @@ input{padding:.5rem;width:60%}button{padding:.5rem 1rem}
 <video id="player" controls></video>
 <h2>Magazines (PDF)</h2>
 <input id="mq" placeholder="Search magazines..."> <button onclick="magSearch()">Search</button>
+<button id="dlall" onclick="dlAll()" style="display:none">Download all results</button>
 <div id="mstatus"></div>
 <div class="grid" id="mresults"></div>
 <iframe id="pdfframe" style="display:none;width:100%;max-width:900px;height:700px;border:0;background:#fff"></iframe>
@@ -82,6 +83,7 @@ async function magSearch(){
     const raw=await (await fetch('/api/magazine_search?q='+encodeURIComponent($('mq').value))).text();
     let j;try{j=JSON.parse(raw);}catch(e){st.textContent='Server reply: '+raw.slice(0,150);return;}
     st.textContent=(j.results.length?j.results.length+' results':'No results')+' ['+j.notes.join(' | ')+']';
+    magResults=j.results;$('dlall').style.display=j.results.length?'inline':'none';
     $('mresults').innerHTML='';
     j.results.forEach(d=>{
       const c=document.createElement('div');c.className='card';
@@ -92,6 +94,20 @@ async function magSearch(){
       c.append(i,t,b);$('mresults').appendChild(c);
     });
   }catch(e){st.textContent='Search failed: '+e;}
+}
+let magResults=[];
+async function dlAll(){
+  const st=$('mstatus'),list=magResults.slice(0,10);
+  let ok=0;
+  for(let i=0;i<list.length;i++){
+    st.textContent='Downloading '+(i+1)+' of '+list.length+'...';
+    try{
+      const j=await (await fetch('/api/download_pdf',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:list[i].id})})).json();
+      if(j.file)ok++;
+    }catch(e){}
+  }
+  st.textContent='Downloaded '+ok+' of '+list.length+' (max 10 at a time).';
+  loadPdfs();
 }
 async function getPdf(id,btn){
   btn.disabled=true;btn.textContent='Downloading...';
