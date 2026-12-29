@@ -144,6 +144,27 @@ def download():
         return jsonify(error=f"Download failed: {e}"), 502
 
 
+@app.route("/api/adult_search")
+def adult_search():
+    q = request.args.get("q", "").strip()
+    if not q:
+        return jsonify(results=[])
+    try:
+        r = requests.get(
+            "https://www.pornhub.com/webmasters/search",
+            params={"search": q, "thumbsize": "medium", "page": 1},
+            headers=HEADERS, timeout=20,
+        )
+        r.raise_for_status()
+        vids = r.json().get("videos", [])
+    except Exception as e:
+        return jsonify(error=f"Search failed: {str(e)[:150]}"), 502
+    return jsonify(results=[
+        {"id": v["video_id"], "title": v.get("title", ""), "thumb": v.get("default_thumb", "")}
+        for v in vids if re.fullmatch(r"[A-Za-z0-9]+", str(v.get("video_id", "")))
+    ])
+
+
 @app.route("/api/library")
 def library():
     return jsonify(sorted(f for f in os.listdir(LIB) if f.lower().endswith(VIDEO_EXT)))

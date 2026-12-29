@@ -16,6 +16,8 @@ input{padding:.5rem;width:60%}button{padding:.5rem 1rem}
 <h2>Embed player (18+)</h2>
 <label><input type="checkbox" id="age"> I confirm I am 18 or older</label><br><br>
 <input id="embedUrl" placeholder="Paste a video link (Pornhub or XVideos)"> <button onclick="embed()">Play</button>
+<br><br><input id="aq" placeholder="Search Pornhub videos"> <button onclick="adultSearch()">Search</button>
+<div class="grid" id="aresults"></div>
 <div id="embedStatus"></div>
 <iframe id="frame" style="display:none;width:100%;max-width:900px;height:506px;border:0;margin-top:1rem" allowfullscreen referrerpolicy="no-referrer"></iframe>
 <h2>My library</h2>
@@ -67,6 +69,26 @@ function embedSrc(u){
     return m?'https://www.xvideos.com/embedframe/'+m[1]:null;
   }
   return null;
+}
+async function adultSearch(){
+  const st=$('embedStatus');
+  if(!$('age').checked){st.textContent='Please confirm you are 18+.';return;}
+  st.textContent='Searching...';
+  try{
+    const resp=await fetch('/api/adult_search?q='+encodeURIComponent($('aq').value));
+    const j=await resp.json();
+    if(!resp.ok){st.textContent=j.error;return;}
+    st.textContent=j.results.length+' results';
+    $('aresults').innerHTML='';
+    j.results.forEach(v=>{
+      const c=document.createElement('div');c.className='card';c.style.cursor='pointer';
+      const i=document.createElement('img');i.src=v.thumb;
+      const t=document.createElement('div');t.textContent=v.title;
+      c.append(i,t);
+      c.onclick=()=>{$('embedUrl').value='https://www.pornhub.com/embed/'+v.id;embed();$('frame').scrollIntoView();};
+      $('aresults').appendChild(c);
+    });
+  }catch(e){st.textContent='Search failed: '+e;}
 }
 function embed(){
   const st=$('embedStatus'),f=$('frame');
