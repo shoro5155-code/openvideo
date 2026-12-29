@@ -171,7 +171,7 @@ def search_commons_pdf(q):
         "gsrsearch": f"{q} filetype:office", "gsrnamespace": 6, "gsrlimit": 40,
         "prop": "imageinfo", "iiprop": "url|extmetadata", "iiurlwidth": 200,
     }
-    r = requests.get(COMMONS_API, params=params, headers=HEADERS, timeout=25)
+    r = requests.get(COMMONS_API, params=params, headers=HEADERS, timeout=12)
     r.raise_for_status()
     out = []
     for page in r.json().get("query", {}).get("pages", {}).values():
@@ -188,7 +188,7 @@ def search_archive_pdf(q):
         "q": f"({q}) AND mediatype:texts AND {LICENSE_FILTER}",
         "fl[]": ["identifier", "title"], "rows": 30, "output": "json",
     }
-    r = requests.get(IA_SEARCH, params=params, headers=HEADERS, timeout=15)
+    r = requests.get(IA_SEARCH, params=params, headers=HEADERS, timeout=8)
     r.raise_for_status()
     return [{"id": d["identifier"], "title": d.get("title", d["identifier"]),
              "thumb": f"https://archive.org/services/img/{d['identifier']}"}
@@ -206,7 +206,7 @@ def host_ok(url):
 
 
 def search_gutenberg(q):
-    r = requests.get("https://gutendex.com/books", params={"search": q}, headers=HEADERS, timeout=20)
+    r = requests.get("https://gutendex.com/books", params={"search": q}, headers=HEADERS, timeout=12)
     r.raise_for_status()
     out = []
     for b in r.json().get("results", []):
@@ -221,7 +221,7 @@ def search_gutenberg(q):
 def search_loc(q):
     r = requests.get("https://www.loc.gov/search/",
                      params={"q": q, "fo": "json", "fa": "online-format:pdf", "c": 25},
-                     headers=HEADERS, timeout=20)
+                     headers=HEADERS, timeout=12)
     r.raise_for_status()
     out = []
     for it in r.json().get("results", []):
@@ -238,19 +238,24 @@ def search_loc(q):
 
 @app.route("/api/magazine_search")
 def magazine_search():
+    from concurrent.futures import ThreadPoolExecutor
     q = request.args.get("q", "").strip()
     if not q:
         return jsonify(results=[], notes=[])
-    results, notes = [], []
-    for name, fn in (("Wikimedia Commons", search_commons_pdf), ("Internet Archive", search_archive_pdf),
-                     ("Project Gutenberg", search_gutenberg), ("Library of Congress", search_loc)):
+    sources = (("Wikimedia Commons", search_commons_pdf), ("Internet Archive", search_archive_pdf),
+               ("Project Gutenberg", search_gutenberg), ("Library of Congress", search_loc))
+
+    def run(item):
+        name, fn = item
         try:
             found = fn(q)
-            results += found
-            notes.append(f"{name}: {len(found)}")
+            return found, f"{name}: {len(found)}"
         except Exception as e:
-            notes.append(f"{name}: error ({str(e)[:100]})")
-    return jsonify(results=results, notes=notes)
+            return [], f"{name}: error ({str(e)[:80]})"
+
+    with ThreadPoolExecutor(len(sources)) as ex:
+        outs = list(ex.map(run, sources))
+    return jsonify(results=[r for f, _ in outs for r in f], notes=[n for _, n in outs])
 
 
 @app.route("/api/download_pdf", methods=["POST"])
