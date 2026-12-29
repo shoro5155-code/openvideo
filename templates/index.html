@@ -17,7 +17,7 @@ input{padding:.5rem;width:60%}button{padding:.5rem 1rem}
 <input id="wq" placeholder="Search the web..."> <button onclick="webSearch()">Search</button>
 <div id="wstatus"></div>
 <div id="wresults"></div>
-<h2>Magazines (PDF)</h2>
+<h2>Magazines &amp; books (PDF/ebook)</h2>
 <input id="mq" placeholder="Search magazines..."> <button onclick="magSearch()">Search</button>
 <button id="dlall" onclick="dlAll()" style="display:none">Download all results</button>
 <div id="mstatus"></div>
@@ -135,7 +135,7 @@ async function getPdf(id,btn){
   btn.disabled=false;btn.textContent='Download & read';
   if(j.file){readPdf(j.file);loadPdfs();}else alert(j.error);
 }
-function readPdf(f){const fr=$('pdfframe');fr.src='/media/'+encodeURIComponent(f);fr.style.display='block';fr.scrollIntoView();}
+function readPdf(f){if(!f.toLowerCase().endsWith('.pdf')){window.open('/media/'+encodeURIComponent(f),'_blank');return;}const fr=$('pdfframe');fr.src='/media/'+encodeURIComponent(f);fr.style.display='block';fr.scrollIntoView();}
 async function loadPdfs(){
   const l=await (await fetch('/api/pdfs')).json();
   $('pdflib').innerHTML=l.length?'<h3>My PDFs</h3>':'';

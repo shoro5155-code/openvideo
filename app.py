@@ -195,13 +195,55 @@ def search_archive_pdf(q):
             for d in r.json().get("response", {}).get("docs", [])]
 
 
+ALLOWED_HOSTS = ("gutenberg.org", "loc.gov", "upload.wikimedia.org", "archive.org")
+
+
+def host_ok(url):
+    from urllib.parse import urlparse
+    u = urlparse(url)
+    h = (u.hostname or "").lower()
+    return u.scheme == "https" and any(h == a or h.endswith("." + a) for a in ALLOWED_HOSTS)
+
+
+def search_gutenberg(q):
+    r = requests.get("https://gutendex.com/books", params={"search": q}, headers=HEADERS, timeout=20)
+    r.raise_for_status()
+    out = []
+    for b in r.json().get("results", []):
+        fm = b.get("formats", {})
+        url = fm.get("application/epub+zip") or fm.get("application/pdf")
+        if url:
+            out.append({"id": "url:" + url, "title": b.get("title", ""),
+                        "thumb": fm.get("image/jpeg", "")})
+    return out
+
+
+def search_loc(q):
+    r = requests.get("https://www.loc.gov/search/",
+                     params={"q": q, "fo": "json", "fa": "online-format:pdf", "c": 25},
+                     headers=HEADERS, timeout=20)
+    r.raise_for_status()
+    out = []
+    for it in r.json().get("results", []):
+        pdf = None
+        for res in it.get("resources", []) or []:
+            if isinstance(res, dict) and str(res.get("pdf", "")).startswith("https://"):
+                pdf = res["pdf"]
+                break
+        if pdf:
+            thumb = (it.get("image_url") or [""])[0] if isinstance(it.get("image_url"), list) else ""
+            out.append({"id": "url:" + pdf, "title": it.get("title", ""), "thumb": thumb})
+    return out
+
+
 @app.route("/api/magazine_search")
 def magazine_search():
     q = request.args.get("q", "").strip()
     if not q:
         return jsonify(results=[], notes=[])
     results, notes = [], []
-    for name, fn in (("Wikimedia Commons", search_commons_pdf), ("Internet Archive", search_archive_pdf)):
+    for name, fn in (("Wikimedia Commons", search_commons_pdf), ("Internet Archive", search_archive_pdf),
+                     ("Project Gutenberg", search_gutenberg), ("Library of Congress", search_loc)):
         try:
             found = fn(q)
             results += found
@@ -215,7 +257,14 @@ def magazine_search():
 def download_pdf():
     ident = (request.json or {}).get("id", "")
     try:
-        if ident.startswith("commons:"):
+        if ident.startswith("url:"):
+            url = ident[4:]
+            if not host_ok(url):
+                return jsonify(error="source not allowed"), 400
+            out = safe_name(os.path.basename(url.split("?")[0]) or "document")
+            if not out.lower().endswith((".pdf", ".epub")):
+                out += ".epub" if "epub" in url else ".pdf"
+        elif ident.startswith("commons:"):
             params = {"action": "query", "format": "json", "titles": ident[8:],
                       "prop": "imageinfo", "iiprop": "url"}
             r = requests.get(COMMONS_API, params=params, headers=HEADERS, timeout=20)
@@ -243,7 +292,7 @@ def download_pdf():
 
 @app.route("/api/pdfs")
 def pdfs():
-    return jsonify(sorted(f for f in os.listdir(LIB) if f.lower().endswith(".pdf")))
+    return jsonify(sorted(f for f in os.listdir(LIB) if f.lower().endswith((".pdf", ".epub"))))
 
 
 @app.route("/api/web_search")
