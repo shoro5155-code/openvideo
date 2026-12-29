@@ -13,6 +13,10 @@ input{padding:.5rem;width:60%}button{padding:.5rem 1rem}
 <div id="status"></div>
 <div class="grid" id="results"></div>
 <video id="player" controls></video>
+<h2>Web search</h2>
+<input id="wq" placeholder="Search the web..."> <button onclick="webSearch()">Search</button>
+<div id="wstatus"></div>
+<div id="wresults"></div>
 <h2>Magazines (PDF)</h2>
 <input id="mq" placeholder="Search magazines..."> <button onclick="magSearch()">Search</button>
 <button id="dlall" onclick="dlAll()" style="display:none">Download all results</button>
@@ -92,6 +96,22 @@ async function magSearch(){
       const b=document.createElement('button');b.textContent='Download & read';
       b.onclick=()=>getPdf(d.id,b);
       c.append(i,t,b);$('mresults').appendChild(c);
+    });
+  }catch(e){st.textContent='Search failed: '+e;}
+}
+async function webSearch(){
+  const st=$('wstatus');st.textContent='Searching...';
+  try{
+    const raw=await (await fetch('/api/web_search?q='+encodeURIComponent($('wq').value))).text();
+    let j;try{j=JSON.parse(raw);}catch(e){st.textContent='Server reply: '+raw.slice(0,150);return;}
+    if(j.error){st.textContent=j.error;return;}
+    st.textContent=j.results.length+' results';
+    $('wresults').innerHTML='';
+    j.results.forEach(r=>{
+      const d=document.createElement('div');d.style.margin='.8rem 0';
+      const a=document.createElement('a');a.href=r.url;a.target='_blank';a.rel='noopener noreferrer';a.textContent=r.title||r.url;a.style.color='#8ab4f8';
+      const p=document.createElement('div');p.innerHTML=r.desc;p.textContent=p.textContent;
+      d.append(a,p);$('wresults').appendChild(d);
     });
   }catch(e){st.textContent='Search failed: '+e;}
 }

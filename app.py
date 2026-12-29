@@ -246,6 +246,31 @@ def pdfs():
     return jsonify(sorted(f for f in os.listdir(LIB) if f.lower().endswith(".pdf")))
 
 
+@app.route("/api/web_search")
+def web_search():
+    q = request.args.get("q", "").strip()
+    if not q:
+        return jsonify(results=[])
+    key = os.environ.get("BRAVE_API_KEY")
+    if not key:
+        return jsonify(error="Web search is not set up yet: add BRAVE_API_KEY on Render."), 503
+    try:
+        r = requests.get(
+            "https://api.search.brave.com/res/v1/web/search",
+            params={"q": q, "count": 20},
+            headers={"X-Subscription-Token": key, "Accept": "application/json"},
+            timeout=20,
+        )
+        r.raise_for_status()
+        items = r.json().get("web", {}).get("results", [])
+    except Exception as e:
+        return jsonify(error=f"Search failed: {str(e)[:150]}"), 502
+    return jsonify(results=[
+        {"title": i.get("title", ""), "url": i.get("url", ""), "desc": i.get("description", "")}
+        for i in items if str(i.get("url", "")).startswith(("http://", "https://"))
+    ])
+
+
 @app.route("/api/library")
 def library():
     return jsonify(sorted(f for f in os.listdir(LIB) if f.lower().endswith(VIDEO_EXT)))
